@@ -1,0 +1,9 @@
+{
+  "superAdmin": {
+    "email": "admin@atendeplus.com",
+    "senhaHash": ""
+  },
+  "usuarios": [],
+  "empresas": [],
+  "sessoesWhatsapp": []
+}

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Atende+ Cliente</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; background: #0b1220; color: #fff; }
+    .topbar { background: #111a2e; padding: 20px; font-size: 22px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+    .container { padding: 20px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 20px; }
+    .card, .box { background: #18233b; border-radius: 12px; padding: 20px; }
+    button { background: #2563eb; color: white; border: none; padding: 10px 14px; border-radius: 8px; cursor: pointer; margin-top: 10px; margin-right: 8px; }
+    #logout { background: #ef4444; }
+    .qr-wrap { margin-top: 16px; background: #fff; border-radius: 12px; padding: 16px; display: inline-block; }
+    .qr-wrap img { width: 260px; max-width: 100%; display: block; }
+    .status { font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <span>Painel da Empresa</span>
+    <button id="logout">Sair</button>
+  </div>
+
+  <div class="container">
+    <div class="cards">
+      <div class="card">
+        <h3>Empresa</h3>
+        <p id="empresaNome">Carregando...</p>
+      </div>
+      <div class="card">
+        <h3>Usuário</h3>
+        <p id="usuarioNome">Carregando...</p>
+      </div>
+      <div class="card">
+        <h3>Status WhatsApp</h3>
+        <p class="status" id="statusWhatsapp">Carregando...</p>
+      </div>
+    </div>
+
+    <div class="box">
+      <h2>Conexão WhatsApp</h2>
+      <button onclick="conectarWhatsapp()">Gerar QR Code</button>
+      <button onclick="verStatus()">Atualizar status</button>
+      <button onclick="desconectarWhatsapp()">Desconectar</button>
+
+      <p id="numeroConectado"></p>
+      <p id="erroWhatsapp"></p>
+
+      <div id="qrContainer"></div>
+    </div>
+  </div>
+
+  <script>
+    let poller = null;
+
+    async function carregarUsuario() {
+      const res = await fetch("/api/me", { credentials: "include" });
+      const data = await res.json();
+
+      if (!data.ok) {
+        location.href = "/login.html";
+        return;
+      }
+
+      document.getElementById("empresaNome").innerText = data.user.empresa || "-";
+      document.getElementById("usuarioNome").innerText = data.user.nome || "-";
+    }
+
+    async function conectarWhatsapp() {
+      try {
+        const res = await fetch("/api/cliente/whatsapp/conectar", {
+          method: "POST",
+          credentials: "include"
+        });
+        const data = await res.json();
+
+        if (!data.ok) {
+          alert(data.message || "Erro ao iniciar conexão");
+          return;
+        }
+
+        await verStatus();
+        iniciarPolling();
+      } catch (err) {
+        console.error(err);
+        alert("Erro ao iniciar conexão");
+      }
+    }
+
+    async function verStatus() {
+      try {
+        const res = await fetch("/api/cliente/whatsapp/status", {
+          credentials: "include"
+        });
+        const data = await res.json();
+
+        if (!data.ok) {
+          document.getElementById("statusWhatsapp").innerText = data.message || "Erro";
+          return;
+        }
+
+        document.getElementById("statusWhatsapp").innerText = data.status || "desconectado";
+        document.getElementById("numeroConectado").innerText = data.numero
+          ? `Número conectado: ${data.numero}`
+          : "";
+        document.getElementById("erroWhatsapp").innerText = data.lastError
+          ? `Erro: ${data.lastError}`
+          : "";
+
+        const qrContainer = document.getElementById("qrContainer");
+        qrContainer.innerHTML = "";
+
+        if (data.qr) {
+          qrContainer.innerHTML = `
+            <h3>Escaneie o QR Code</h3>
+            <div class="qr-wrap">
+              <img src="${data.qr}" alt="QR Code do WhatsApp" />
+            </div>
+          `;
+        }
+
+        if (data.status === "conectado") {
+          pararPolling();
+        }
+      } catch (err) {
+        console.error(err);
+        document.getElementById("statusWhatsapp").innerText = "Erro ao consultar";
+      }
+    }
+
+    async function desconectarWhatsapp() {
+      try {
+        const res = await fetch("/api/cliente/whatsapp/desconectar", {
+          method: "POST",
+          credentials: "include"
+        });
+
+        const data = await res.json();
+        alert(data.message || "WhatsApp desconectado");
+        await verStatus();
+      } catch (err) {
+        console.error(err);
+        alert("Erro ao desconectar");
+      }
+    }
+
+    function iniciarPolling() {
+      pararPolling();
+      poller = setInterval(verStatus, 5000);
+    }
+
+    function pararPolling() {
+      if (poller) {
+        clearInterval(poller);
+        poller = null;
+      }
+    }
+
+    document.getElementById("logout").onclick = async () => {
+      await fetch("/api/logout", {
+        method: "POST",
+        credentials: "include"
+      });
+      location.href = "/login.html";
+    };
+
+    carregarUsuario();
+    verStatus();
+    iniciarPolling();
+  </script>
+</body>
+</html>

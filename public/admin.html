@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Atende+ Admin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; background: #0b1220; color: #fff; }
+    .topbar { background: #111a2e; padding: 20px; font-size: 22px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+    .container { padding: 20px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px; }
+    .card { background: #18233b; border-radius: 12px; padding: 20px; }
+    .card h3 { margin: 0; font-size: 14px; color: #9fb3d9; }
+    .card p { font-size: 28px; margin: 10px 0 0; }
+    .box { background: #18233b; padding: 20px; border-radius: 12px; margin-bottom: 20px; }
+    input, select, button { width: 100%; padding: 10px; margin-top: 10px; border-radius: 8px; border: none; box-sizing: border-box; }
+    button { background: #2563eb; color: #fff; font-weight: bold; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; background: #111a2e; border-radius: 10px; overflow: hidden; }
+    th, td { padding: 12px; border-bottom: 1px solid #22304e; text-align: left; }
+    th { background: #0f172a; color: #9fb3d9; }
+    .status-ativo { color: #22c55e; font-weight: bold; }
+    .status-suspenso { color: #f87171; font-weight: bold; }
+    .status-conectado { color: #22c55e; font-weight: bold; }
+    .status-desconectado { color: #f87171; font-weight: bold; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .actions button { width: auto; padding: 8px 12px; margin: 0; }
+    #logout { width: auto; background: #ef4444; padding: 10px 16px; }
+    #msg { margin-top: 12px; color: #cbd5e1; }
+    .empty { color: #94a3b8; text-align: center; padding: 20px 0; }
+  </style>
+</head>
+<body>
+<div class="topbar">
+  <span>Atende+ • Super Admin</span>
+  <button id="logout">Sair</button>
+</div>
+
+<div class="container">
+  <div class="cards">
+    <div class="card">
+      <h3>Empresas Ativas</h3>
+      <p id="cardAtivas">0</p>
+    </div>
+    <div class="card">
+      <h3>WhatsApps Conectados</h3>
+      <p id="cardWhats">0</p>
+    </div>
+    <div class="card">
+      <h3>Usuários Totais</h3>
+      <p id="cardUsuarios">0</p>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>Nova Empresa</h2>
+    <form id="formEmpresa">
+      <input type="text" id="nomeEmpresa" placeholder="Nome da empresa" required>
+      <input type="email" id="emailEmpresa" placeholder="E-mail da empresa" required>
+      <input type="text" id="nomeAdmin" placeholder="Nome do admin" required>
+      <input type="email" id="emailAdmin" placeholder="E-mail do admin" required>
+      <input type="password" id="senhaAdmin" placeholder="Senha inicial" required>
+      <select id="plano" required>
+        <option value="">Selecione o plano</option>
+        <option value="start">Start</option>
+        <option value="pro">Pro</option>
+        <option value="elite">Elite</option>
+      </select>
+      <button type="submit">Criar Empresa</button>
+    </form>
+    <p id="msg"></p>
+  </div>
+
+  <div class="box">
+    <h2>Empresas</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Empresa</th>
+          <th>Plano</th>
+          <th>Status</th>
+          <th>Usuários</th>
+          <th>WhatsApp</th>
+          <th>Ações</th>
+        </tr>
+      </thead>
+      <tbody id="lista"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  async function verificarSessao() {
+    try {
+      const res = await fetch("/api/me", { credentials: "include" });
+      const data = await res.json();
+
+      if (!data.ok || !data.user || data.user.tipo !== "super_admin") {
+        location.href = "/login.html";
+        return false;
+      }
+
+      return true;
+    } catch (err) {
+      location.href = "/login.html";
+      return false;
+    }
+  }
+
+  async function carregarEmpresas() {
+    try {
+      const res = await fetch("/api/admin/empresas", { credentials: "include" });
+      const data = await res.json();
+
+      const lista = document.getElementById("lista");
+      lista.innerHTML = "";
+
+      if (!data.ok) {
+        lista.innerHTML = `<tr><td colspan="6" class="empty">${data.message || "Erro ao carregar empresas"}</td></tr>`;
+        return;
+      }
+
+      let ativas = 0;
+      let whats = 0;
+      let usuarios = 0;
+
+      if (!data.empresas || !data.empresas.length) {
+        lista.innerHTML = `<tr><td colspan="6" class="empty">Nenhuma empresa cadastrada</td></tr>`;
+      }
+
+      data.empresas.forEach((e) => {
+        if (e.status === "ativo") ativas++;
+        if (e.whatsappStatus === "conectado") whats++;
+        usuarios += e.totalUsuarios || 0;
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${e.nome || "-"}</td>
+          <td>${e.plano || "-"}</td>
+          <td class="${e.status === "ativo" ? "status-ativo" : "status-suspenso"}">${e.status || "-"}</td>
+          <td>${e.totalUsuarios || 0}</td>
+          <td class="${e.whatsappStatus === "conectado" ? "status-conectado" : "status-desconectado"}">${e.whatsappStatus || "desconectado"}</td>
+          <td>
+            <div class="actions">
+              <button type="button" onclick="entrarEmpresa('${e.id}')">Entrar</button>
+            </div>
+          </td>
+        `;
+        lista.appendChild(tr);
+      });
+
+      document.getElementById("cardAtivas").innerText = ativas;
+      document.getElementById("cardWhats").innerText = whats;
+      document.getElementById("cardUsuarios").innerText = usuarios;
+    } catch (err) {
+      console.error(err);
+      document.getElementById("lista").innerHTML = `<tr><td colspan="6" class="empty">Erro ao carregar empresas</td></tr>`;
+    }
+  }
+
+  document.getElementById("formEmpresa").addEventListener("submit", async (e) => {
+    e.preventDefault();
+
+    const payload = {
+      nomeEmpresa: document.getElementById("nomeEmpresa").value,
+      emailEmpresa: document.getElementById("emailEmpresa").value,
+      nomeAdmin: document.getElementById("nomeAdmin").value,
+      emailAdmin: document.getElementById("emailAdmin").value,
+      senha: document.getElementById("senhaAdmin").value,
+      plano: document.getElementById("plano").value
+    };
+
+    const msg = document.getElementById("msg");
+    msg.innerText = "Criando empresa...";
+
+    try {
+      const res = await fetch("/api/admin/empresas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+
+      if (!res.ok || !data.ok) {
+        msg.innerText = data.message || "Erro ao criar empresa";
+        return;
+      }
+
+      msg.innerText = "Empresa criada com sucesso!";
+      document.getElementById("formEmpresa").reset();
+      carregarEmpresas();
+    } catch (err) {
+      console.error(err);
+      msg.innerText = "Erro ao criar empresa";
+    }
+  });
+
+  async function entrarEmpresa(id) {
+    try {
+      const res = await fetch("/api/admin/entrar-empresa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ empresaId: id })
+      });
+
+      const data = await res.json();
+
+      if (!data.ok) {
+        alert(data.message || "Erro ao entrar na empresa");
+        return;
+      }
+
+      location.href = data.redirect || "/cliente.html";
+    } catch (err) {
+      console.error(err);
+      alert("Erro ao entrar na empresa");
+    }
+  }
+
+  document.getElementById("logout").onclick = async () => {
+    await fetch("/api/logout", { method: "POST", credentials: "include" });
+    location.href = "/login.html";
+  };
+
+  async function initAdmin() {
+    const ok = await verificarSessao();
+    if (!ok) return;
+    carregarEmpresas();
+  }
+
+  initAdmin();
+</script>
+</body>
+</html>
